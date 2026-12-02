@@ -134,7 +134,6 @@ type Result<T> = std::result::Result<T, ProtocolError>;
 pub enum ClientRole {
     Reader,
     Agent,
-    Mcp,
     Approver,
     Sender,
 }
@@ -144,7 +143,6 @@ impl ClientRole {
         match value {
             "reader" => Ok(Self::Reader),
             "agent" => Ok(Self::Agent),
-            "mcp" => Ok(Self::Mcp),
             "approver" => Ok(Self::Approver),
             "sender" => Ok(Self::Sender),
             _ => Err(ProtocolError::bad_request(format!(

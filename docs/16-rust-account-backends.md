@@ -86,7 +86,7 @@ retired execution just to construct fixtures.
   repeated provider cursors, and historical context preserving the latest cache.
 - Full workspace tests, strict Clippy, TypeScript checks, import boundaries,
   standalone product artifact builds, native TUI rendering, and release daemon
-  CLI/MCP/TUI parity are the integration gates.
+  CLI/TUI parity are the integration gates.
 
 Provider traffic in these tests is synthetic. No live-account send or installed
 application replacement is part of this refactor verification.

@@ -3,7 +3,7 @@
 The daemon keeps configured accounts connected even without a TUI. It receives
 provider hints, reconciles affected messages, persists observations in the shared
 message/search index, and publishes `message.upserted` after commit. Directory
-refreshes separately publish `account.changed`. TUI, CLI and MCP share the same daemon state; any protocol
+refreshes separately publish `account.changed`. TUI and CLI share the same daemon state; any protocol
 client can subscribe to that event and inspect `sync.status`.
 
 ```mermaid
@@ -16,7 +16,7 @@ flowchart LR
   H --> S[Commit messages and search index]
   S --> E[message.upserted via UDS EventHub]
   C --> D[account.changed]
-  E --> T[TUI / CLI / MCP]
+  E --> T[TUI / CLI]
   D --> T
 ```
 

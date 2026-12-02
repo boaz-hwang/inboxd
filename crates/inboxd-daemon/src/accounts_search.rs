@@ -194,7 +194,7 @@ impl AccountService {
     async fn remote_search_inner(&self, input: &Value) -> Result<Value, String> {
         let platform = input["platform"].as_str().unwrap();
         let account = input["account"].as_str().unwrap();
-        // MCP need not open a TUI first. Directory authority is shared and lazily
+        // CLI clients need not open a TUI first. Directory authority is shared and lazily
         // initialized through the same bounded account scheduler.
         self.list_filtered(&json!({}), Some((platform, account)))
             .await?;

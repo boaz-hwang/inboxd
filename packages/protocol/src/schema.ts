@@ -66,7 +66,7 @@ export const TIME_UNITS_V1 = {
 
 export type ProtocolMethod = (typeof REQUEST_METHODS)[number];
 export type ProtocolEventMethod = (typeof EVENT_METHODS)[number];
-export type ClientRole = "reader" | "agent" | "mcp" | "approver" | "sender";
+export type ClientRole = "reader" | "agent" | "approver" | "sender";
 export type JsonObject = Record<string, unknown>;
 
 export interface ChatRefV1 {
@@ -263,7 +263,7 @@ export class ProtocolSchemaError extends Error {
 
 const requestMethods = new Set<string>(REQUEST_METHODS);
 const eventMethods = new Set<string>(EVENT_METHODS);
-const roles = new Set<string>(["reader", "agent", "mcp", "approver", "sender"]);
+const roles = new Set<string>(["reader", "agent", "approver", "sender"]);
 const utf8Encoder = new TextEncoder();
 
 function object(value: unknown, label: string): JsonObject {

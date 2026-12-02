@@ -3,9 +3,9 @@
 Personal-account connections expose the provider's chat directory, message pages,
 search through `account.list`, `account.messages`, and common `message.search`
 local/remote/refresh modes. `account.search` remains a compatibility read path.
-Returned history/search messages enter the same encrypted index used by MCP;
+Returned history/search messages enter the same encrypted index used by the CLI;
 see [shared search](20-search-foundation.md) for paging and freshness semantics.
-TUI, CLI and delegated MCP sends use the single `message.send` entrypoint. Scope-bound workers remain
+TUI and CLI sends use the single `message.send` entrypoint. Scope-bound workers remain
 available for supported replies, templates and independent receipt readback.
 
 ## Boundaries
@@ -66,8 +66,7 @@ with a 100-page bound and explicit continuation if reached.
 ## Direct sends
 
 `message.send` requires a credentialed `sender` (or compatible owner approver)
-handshake. TUI, CLI and the `inboxd mcp` process load the owner-only local token;
-MCP does not accept credentials as tool arguments. Plain reader/agent/MCP roles
+handshake. The TUI and CLI load the owner-only local token. Plain reader/agent roles
 cannot send merely because a provider session is logged in. This is shared local
 owner authority, not per-agent scoped grants. Replacing the token and restarting
 the daemon revokes existing access. No per-message confirmation is required. The ledger transaction records the
@@ -77,7 +76,7 @@ credentials or message bodies.
 Requests carry a stable `request_id` and either chat/text/optional parent or a
 complete v2 envelope. Exact fixed bindings preserve supported replies, templates
 and independent readback. Personal account fallback currently supports plain text
-and verifies directory membership and send capability. A cold CLI/MCP send
+and verifies directory membership and send capability. A cold CLI send
 loads only its target account directory with a bounded wait. Unsupported
 reply/template requests fail explicitly. Legacy create/claim/approve and `account.send` RPCs are no longer registered; historical records remain readable and are never auto-sent.
 

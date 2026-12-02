@@ -1,6 +1,6 @@
 # Shared search and observed-message persistence
 
-Approved scope: common local/remote/refresh search for TUI and MCP, persistence
+Approved scope: common local/remote/refresh search for TUI and CLI, persistence
 of messages actually read by the user, Telegram mutation correctness, and honest
 work diagnostics. Provider contract normalization and core/SQL/FFI separation
 are deferred. Historical bulk collection remains an explicit separate action.
@@ -67,7 +67,7 @@ work diagnostics or read audit subjects.
 TUI account search requests the local page first, then confirms remote pages even
 when local hits exist. It merges structural message identities, labels evidence
 by source, preserves local results on remote failure, and keeps local/remote page
-cursors separate. MCP's `inbox_search` exposes the same modes and refresh handles.
+cursors separate. The CLI command `inboxd message search` exposes the same modes and refresh handles.
 An existing chat+interval search without mode retains the legacy local response,
 cursor and coverage semantics. `account.search` remains compatible; its returned
 observations also persist. Browsing via `account.messages` persists returned

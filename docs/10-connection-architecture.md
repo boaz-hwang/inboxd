@@ -14,7 +14,7 @@ sends continue to use the daemon RPC and its approval coordinator.
   by setup and the CLI; it has no dependency on either UI or providers.
 - Platform drivers own authentication, account verification and scope discovery.
   UI receives display labels and choices, never raw token responses.
-- CLI/TUI/MCP message operations remain protocol-only. MCP cannot invoke setup.
+- CLI/TUI message operations remain protocol-only.
 - Existing CLI setup exports are compatibility shims, not implementations.
 
 ## Lifecycle and storage

@@ -95,7 +95,7 @@ fn encoded_json_line_limit_includes_newline_escapes_and_multibyte_utf8() {
 fn direct_send_requires_sender_or_owner_role() {
     use inboxd_protocol::{ClientRole, parse_request};
     let request = json!({"type":"request","id":"send","method":"message.send","params":{}});
-    for role in [ClientRole::Reader, ClientRole::Agent, ClientRole::Mcp] {
+    for role in [ClientRole::Reader, ClientRole::Agent] {
         assert!(parse_request(&request, Some(role)).is_err());
     }
     assert!(parse_request(&request, Some(ClientRole::Approver)).is_ok());

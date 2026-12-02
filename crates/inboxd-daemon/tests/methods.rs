@@ -21,7 +21,7 @@ const KEY: [u8; 32] = [0x71; 32];
 async fn leave_requires_authenticated_local_owner() {
     let directory = private_tempdir();
     let daemon = launch(config(directory.path())).await.unwrap();
-    for role in ["reader", "agent", "mcp", "sender", "approver"] {
+    for role in ["reader", "agent", "sender", "approver"] {
         let mut client = Client::connect(daemon.socket_path()).await;
         client.request("system.hello", json!({"role":role})).await;
         let result = client
@@ -46,7 +46,7 @@ async fn leave_requires_authenticated_local_owner() {
 async fn history_exports_require_authenticated_local_owner() {
     let directory = private_tempdir();
     let daemon = launch(config(directory.path())).await.unwrap();
-    for role in ["reader", "agent", "mcp", "sender", "approver"] {
+    for role in ["reader", "agent", "sender", "approver"] {
         let mut client = Client::connect(daemon.socket_path()).await;
         client.request("system.hello", json!({"role":role})).await;
         for params in [
@@ -57,7 +57,7 @@ async fn history_exports_require_authenticated_local_owner() {
             assert_eq!(response["ok"], false, "{role}: {response}");
         }
     }
-    for role in ["reader", "agent", "mcp", "sender", "approver"] {
+    for role in ["reader", "agent", "sender", "approver"] {
         let mut client = Client::connect(daemon.socket_path()).await;
         client.request("system.hello", json!({"role":role})).await;
         let response=client.request_frame("sync.backfill",json!({"reader":"connected_account","chat":{"platform":"kakao","account":"a","chat_id":"r"},"interval":{"from_ts":0,"to_ts":10},"status_only":true})).await;
@@ -70,7 +70,7 @@ async fn history_exports_require_authenticated_local_owner() {
             "authorization must precede provider dispatch"
         );
     }
-    for role in ["reader", "agent", "mcp", "sender", "approver"] {
+    for role in ["reader", "agent", "sender", "approver"] {
         let mut client = Client::connect(daemon.socket_path()).await;
         client.request("system.hello", json!({"role":role})).await;
         let response=client.request_frame("sync.backfill",json!({"reader":"local_archive","chat":{"platform":"kakao","account":"a","chat_id":"r"},"self_user_id":"7","source":{"schema":"kakao-mac-sqlcipher-v1","snapshot_sha256":"a".repeat(64)},"page_id":"p1","messages":[]})).await;
@@ -613,7 +613,7 @@ async fn capability_registry_refreshes_exact_resources_notifies_and_revokes() {
     assert_eq!(remaining["resources"].as_array().unwrap().len(), 1);
     assert_eq!(remaining["resources"][0]["resource"]["chat_id"], "C999");
 
-    for role in ["agent", "mcp", "approver"] {
+    for role in ["agent", "approver"] {
         let mut role_client = Client::connect(daemon.socket_path()).await;
         role_client
             .request("system.hello", json!({"role":role}))

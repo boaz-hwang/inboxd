@@ -76,7 +76,7 @@ describe("protocol schemas", () => {
   });
 
   test("historical records require owner access and retired execution methods are unknown", () => {
-    for (const role of ["agent", "mcp"] as const) {
+    for (const role of ["agent", "reader"] as const) {
       for (const method of ["safety.intent.listPending", "safety.intent.reject"]) {
         expect(() => parseRequest({ type: "request", id: "history", method, params: {} }, role)).toThrow(/sender or approver/);
       }
@@ -186,7 +186,7 @@ test("delegated send requires an authenticated sender handshake and stable stric
   const params = { request_id: "stable-request-0001", chat: { platform: "slack", account: "a", chat_id: "c" }, body: "hello" };
   const request = { type: "request", id: "wire-1", method: "message.send", params };
   expect(parseRequest(request, "sender").params).toEqual(params);
-  for (const role of ["reader", "agent", "mcp"] as const) expect(() => parseRequest(request, role)).toThrow(/sender/);
+  for (const role of ["reader", "agent"] as const) expect(() => parseRequest(request, role)).toThrow(/sender/);
   for (const bad of [{ ...params, request_id: "" }, { chat: params.chat, body: "hello" }, { ...params, sender_token: "secret" }, { ...params, envelope: {} }, { ...params, body: "x".repeat(65537) }]) {
     expect(() => parseRequest({ ...request, params: bad }, "sender")).toThrow();
   }

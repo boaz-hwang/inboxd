@@ -2,14 +2,14 @@
 
 A local-first messaging runtime with encrypted search and authenticated direct writes.
 
-CLI and MCP share `message.search` with explicit local, remote, and refresh modes.
+The CLI uses `message.search` with explicit local, remote, and refresh modes.
 Messages returned by account reads are saved to the encrypted index; full-history
 collection remains a separate action. See [shared search and work status](docs/20-search-foundation.md).
 
 - **Local search:** SQLCipher-encrypted message index with Korean and mixed-language search.
 - **Honest results:** retrieval includes coverage and limits, distinguishing “no matches” from “not collected.”
-- **Authenticated writes:** CLI and delegated MCP clients send directly through one durable path. Uncertain sends are never automatically retried.
-- **Shared runtime:** a Rust core and TypeScript edges expose one daemon through TUI, CLI and MCP clients over a Unix-domain socket.
+- **Authenticated writes:** CLI and TUI clients send directly through one durable path. Uncertain sends are never automatically retried.
+- **Shared runtime:** a Rust core and TypeScript edges expose one daemon through TUI and CLI clients over a Unix-domain socket.
 
 ## Status
 
@@ -82,8 +82,7 @@ Slack/Kakao login helper currently requires `agent-messenger` on PATH.
 Connections are saved one at a time in owner-only configuration; a successful
 change restarts the daemon. Cancelling an unchanged connection menu keeps the
 current daemon. Start it explicitly with `inboxd daemon start`. Use
-`inboxd account list` to list conversations and `inboxd mcp` to run the MCP
-stdio server with local owner authority.
+`inboxd account list` to list conversations.
 
 ## Slack from Claude Code or a shell
 

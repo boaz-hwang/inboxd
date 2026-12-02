@@ -475,7 +475,6 @@ fn role_value(role: Option<ClientRole>) -> Value {
     match role {
         Some(ClientRole::Reader) => json!("reader"),
         Some(ClientRole::Agent) => json!("agent"),
-        Some(ClientRole::Mcp) => json!("mcp"),
         Some(ClientRole::Approver) => json!("approver"),
         Some(ClientRole::Sender) => json!("sender"),
         None => Value::Null,

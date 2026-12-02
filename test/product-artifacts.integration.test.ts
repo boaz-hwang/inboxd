@@ -352,7 +352,7 @@ describe("atomic production product artifacts", () => {
 
     const cliHelp = await run([join(productDirectory, "inboxd"), "--help"], { env: { HOME: temporaryRoot } });
     expect(cliHelp.code).toBe(0);
-    expect(cliHelp.stdout).toContain("inboxd mcp");
+    expect(cliHelp.stdout).not.toContain("inboxd mcp");
 
     const telegramStateDirectory = join(temporaryRoot, "telegram-state");
     const telegramDatabaseDirectory = join(telegramStateDirectory, "database");

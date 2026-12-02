@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { createUdsCliHandlers, runCli } from "../packages/cli/src/index.ts";
 import { connectUdsTransport } from "../packages/cli/src/transport.ts";
-import { createAgentProtocolRequester, createToolHandlers } from "../packages/mcp/src/index.ts";
 import { ReconnectingProtocolClient, type ProtocolMessage, type ProtocolTransport } from "../packages/protocol/src/index.ts";
 import { createInitialState } from "../packages/tui/src/index.ts";
 import { createConnectedTuiController } from "../packages/tui/src/main.ts";
@@ -74,7 +73,7 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
   test("handles fragmented UTF-8, all roles, correlated batches, malformed frames, and the 64 KiB ceiling", async () => {
     const harness = await fixture();
 
-    for (const role of ["reader", "agent", "mcp", "approver", "sender"] as const) {
+    for (const role of ["reader", "agent", "approver", "sender"] as const) {
       const connection = await RawUdsConnection.connect(harness.socketPath);
       const response = await connection.request(`hello-${role}`, "system.hello", {
         role,
@@ -84,6 +83,12 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
       expect(response).toMatchObject({ id: `hello-${role}`, method: "system.hello", ok: true, result: { protocol: "inboxd", ready: true } });
       connection.close();
     }
+
+    const retired = await RawUdsConnection.connect(harness.socketPath);
+    expect(await retired.request("retired-role", "system.hello", { role: "mcp" })).toMatchObject({
+      ok: false, error: { code: "BAD_REQUEST" },
+    });
+    retired.close();
 
     const fragmented = await RawUdsConnection.connect(harness.socketPath);
     const hello = Buffer.from(`${JSON.stringify(request("fragmented", "system.hello", { role: "reader", label: "한🙂" }))}\n`);
@@ -176,7 +181,7 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     subscriber.close();
   });
 
-  test("real CLI, MCP, and TUI consumers use the injected Rust lifecycle without a launcher cutover", async () => {
+  test("real CLI and TUI consumers use the injected Rust lifecycle without a launcher cutover", async () => {
     const harness = await fixture(true);
 
     const cli = createUdsCliHandlers({ socketPath: harness.socketPath, role: "reader" });
@@ -188,14 +193,6 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
       write: (line) => output.push(line),
     })).toMatchObject({ messages: [{ msg_id: "m2" }, { msg_id: "m1" }] });
     expect(output.every((line) => !line.includes(harness.databasePath))).toBeTrue();
-
-    const requester = createAgentProtocolRequester(() => connectUdsTransport(harness.socketPath));
-    clients.push(requester);
-    const tools = createToolHandlers(requester);
-    expect(await tools.inbox_list({ chat: FIXTURE_CHAT, interval: FIXTURE_INTERVAL })).toMatchObject({ messages: [{ msg_id: "m1" }, { msg_id: "m2" }] });
-    expect(await tools.inbox_search({ chat: FIXTURE_CHAT, interval: FIXTURE_INTERVAL, query: "needle" })).toMatchObject({ messages: [{ msg_id: "m2" }] });
-    expect(await tools.inbox_recent({ chats: [FIXTURE_CHAT], interval: FIXTURE_INTERVAL })).toMatchObject({ messages: [{ msg_id: "m2" }, { msg_id: "m1" }] });
-    expect(await tools.inbox_evidence({ chats: [FIXTURE_CHAT], interval: FIXTURE_INTERVAL })).toMatchObject({ evidence: [{ message: { msg_id: "m2" } }, { message: { msg_id: "m1" } }] });
 
     const controller = createConnectedTuiController({
       role: "sender",
@@ -216,21 +213,18 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     expect(controller.state.views.search.data).toMatchObject([{ id: "m2", body: "fixture second needle" }]);
   });
 
-  testWithConfiguredWorkers("CLI and delegated MCP share the same durable direct-send identity", async () => {
+  testWithConfiguredWorkers("CLI retries preserve the durable direct-send identity", async () => {
     const harness = new RustDaemonHarness({ providers: [CONFIGURED_PROVIDERS[0]], fixedWorkerBinary: process.env.INBOXD_FAKE_WORKER_BIN! });
     harnesses.push(harness);
     await harness.start();
     const cli = createUdsCliHandlers({ socketPath: harness.socketPath, role: "sender" });
     clients.push(cli);
-    const requester = createAgentProtocolRequester(() => connectUdsTransport(harness.socketPath), harness.token());
-    clients.push(requester);
-    const tools = createToolHandlers(requester);
     const payload = { request_id: crypto.randomUUID(), chat: chat(SLACK_RESOURCE), body: "one shared send" };
     const sent = await runCli(["message", "send", JSON.stringify(payload)], { handlers: cli, write: () => {} });
     expect(["Sent", "Verified"]).toContain(sent.state as string);
-    expect(await tools.message_send(payload)).toEqual(sent);
-    expect(await tools.send_status({ id: payload.request_id })).toEqual(sent);
-    await expect(tools.message_send({ ...payload, body: "different content" })).rejects.toThrow();
+    expect(await cli.send(payload)).toEqual(sent);
+    expect(await cli.sendStatus(payload.request_id)).toEqual(sent);
+    await expect(cli.send({ ...payload, body: "different content" })).rejects.toThrow();
   });
 
   testWithConfiguredWorkers("configured release daemon authenticates four fixed workers and the real TUI fails closed after worker loss", async () => {
