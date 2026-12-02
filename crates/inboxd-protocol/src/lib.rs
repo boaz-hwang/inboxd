@@ -67,7 +67,7 @@ pub const LEGACY_REQUEST_METHODS: [&str; 21] = [
     "subscribe",
 ];
 
-pub const REQUEST_METHODS: [&str; 36] = [
+pub const REQUEST_METHODS: [&str; 26] = [
     "system.hello",
     "system.ping",
     "system.status",
@@ -94,16 +94,6 @@ pub const REQUEST_METHODS: [&str; 36] = [
     "slack.accounts",
     "slack.api",
     "message.send",
-    "response.open",
-    "response.get",
-    "response.seen",
-    "response.feedback",
-    "response.next",
-    "trajectory.list",
-    "trajectory.delete",
-    "trajectory.settings",
-    "reply.status",
-    "reply.setEnabled",
 ];
 
 pub const EVENT_METHODS: [&str; 5] = [

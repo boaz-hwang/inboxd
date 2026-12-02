@@ -35,7 +35,6 @@ const executableNames = [
   "inboxd-kakao-local-worker",
   "inboxd-kakao-message-worker",
 ] as const;
-const replyRuntimeNames = ["learning_role_review.json", "learning_evaluation_rubrics.json", "reply_safety_curriculum.json", "reply_safety_validation.json", "inboxd-reply-worker.py", "personalization.py", "training_runtime.py", "parallel_chunk.py", "prefix_outside.py", "training_curriculum.py", "continual.py", "history.py", "history_collect.py", "learning_split.py", "learning_evaluation.py", "quality_review.py", "review_sensitive.py"];
 const expectedSources = new Map<string, string>([
   ["inboxd-daemon", "crates/inboxd-daemon/src/main.rs"],
   ["inboxd-keychain", "crates/inboxd-keychain/src/main.rs"],
@@ -52,7 +51,6 @@ const expectedSources = new Map<string, string>([
   ["inboxd-kakao-message-worker", "platforms/kakao-message/src/bin.ts"],
   [telegramTdjsonName, "@prebuilt-tdlib/darwin-arm64/libtdjson.dylib"],
   [telegramTdlAddonName, "tdl/prebuilds/darwin-arm64/tdl.node"],
-  ...replyRuntimeNames.map(name => [name, `packages/reply-model/${name === "inboxd-reply-worker.py" ? "worker.py" : name.endsWith(".json") ? `fixtures/${name}` : name}`] as [string, string]),
 ]);
 
 interface ProductManifest {
@@ -293,7 +291,6 @@ describe("atomic production product artifacts", () => {
 
     const expectedInventory = [
       ...executableNames,
-      ...replyRuntimeNames,
       telegramAppCredentialsName,
       telegramTdjsonName,
       telegramTdlAddonDirectory,
@@ -324,7 +321,6 @@ describe("atomic production product artifacts", () => {
     });
     expect(manifest.files.map((file) => file.name)).toEqual([
       ...executableNames,
-      ...replyRuntimeNames,
       telegramTdjsonName,
       telegramTdlAddonName,
       telegramAppCredentialsName,
@@ -354,12 +350,9 @@ describe("atomic production product artifacts", () => {
     }
     expect(readFileSync(manifestPath).includes(Buffer.from(secretSentinel))).toBeFalse();
 
-    const learningImports = await run([
-      "python3", "-I", "-c",
-      "import sys; sys.path.insert(0, sys.argv[1]); import continual, review_sensitive",
-      productDirectory,
-    ]);
-    expect(learningImports.code, learningImports.stderr).toBe(0);
+    const cliHelp = await run([join(productDirectory, "inboxd")], { env: { HOME: temporaryRoot } });
+    expect(cliHelp.code).toBe(0);
+    expect(cliHelp.stdout).toContain("inboxd mcp");
 
     const telegramStateDirectory = join(temporaryRoot, "telegram-state");
     const telegramDatabaseDirectory = join(telegramStateDirectory, "database");
@@ -372,7 +365,7 @@ describe("atomic production product artifacts", () => {
     expect(telegram.stdout).not.toContain("missing_tdlib_production_pack");
     expect(telegram.stdout).not.toContain("tdlib_production_adapter_initialization_failed");
 
-    for (const workerName of executableNames.filter((name) => name !== "inboxd-daemon")) {
+    for (const workerName of executableNames.filter((name) => name !== "inboxd-daemon" && name !== "inboxd")) {
       const result = await run([join(productDirectory, workerName)], { env: { HOME: temporaryRoot } });
       expect(result.code, workerName).not.toBe(0);
       expect(result.stdout, workerName).toBe("");
@@ -440,7 +433,7 @@ describe("atomic production product artifacts", () => {
     expect(sha256(join(productDirectory, "inboxd-keychain"))).toBe(helperHash);
     expect(inventory(productDirectory)).toEqual(expectedInventory);
     expect(JSON.parse(readFileSync(manifestPath, "utf8")).files.map((file: { name: string }) => file.name))
-      .toEqual([...executableNames, ...replyRuntimeNames, telegramTdjsonName, telegramTdlAddonName, telegramAppCredentialsName]);
+      .toEqual([...executableNames, telegramTdjsonName, telegramTdlAddonName, telegramAppCredentialsName]);
 
     const tdjsonPath = join(productDirectory, telegramTdjsonName);
     const aclAdded = Bun.spawnSync({

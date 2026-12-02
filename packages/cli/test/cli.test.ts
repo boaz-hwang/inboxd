@@ -247,16 +247,9 @@ test("CLI search preserves remote scope, mode and pagination instead of falling 
   expect(lastRequest(transport)).toMatchObject({ method: "message.search", params: refresh });
 });
 
- test("local AI CLI maps on/off/status to runtime controls", async () => {
-  const transport = new FakeTransport();
-  const handlers = await started(transport, { role: "sender" });
-  for (const action of ["on", "off", "status"] as const) {
-    const call = runCli(["reply", action], { handlers, write: () => {} });
-    const result = await respondToCall(transport, call, { enabled: action === "on", worker_running: false });
-    const request = lastRequest(transport);
-    expect(request.method).toBe(action === "status" ? "reply.status" : "reply.setEnabled");
-    expect(request.params).toEqual(action === "status" ? {} : { enabled: action === "on" });
-    expect(result.worker_running).toBe(false);
+test("retired recommendation commands fail before contacting the daemon", async () => {
+  for (const command of [["reply", "on"], ["trajectory", "list"]]) {
+    await expect(runCli(command, { handlers: {} as CliHandlers })).rejects.toThrow("unknown command");
   }
 });
 

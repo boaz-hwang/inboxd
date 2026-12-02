@@ -5,7 +5,6 @@ use inboxd_core::{CoreError, CoreResult};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 
 fn error(message: &str) -> CoreError {
     CoreError::new("ObservationError", message)
@@ -80,7 +79,6 @@ pub(crate) fn observe(connection: &Connection, input: &Value) -> CoreResult<Valu
     let mut stored = 0;
     let mut changed = 0;
     let mut inserted = Vec::new();
-    let mut changed_chats = BTreeSet::new();
     for row in rows {
         let chat = text(row, "chat_id")?;
         let id = text(row, "id")?;
@@ -139,7 +137,6 @@ pub(crate) fn observe(connection: &Connection, input: &Value) -> CoreResult<Valu
             })
         {
             changed += 1;
-            changed_chats.insert(chat.to_owned());
             if existing.is_none() {
                 inserted.push(json!({"chat_id":chat,"id":id}));
             }
@@ -173,13 +170,6 @@ pub(crate) fn observe(connection: &Connection, input: &Value) -> CoreResult<Valu
         tx.execute("INSERT INTO local_archive_pages(platform,account,source_id,page_id,digest,event_count,inserted_count,observed_at) VALUES(?,?,?,?,?,?,?,?)",params![platform,account,text(&archive["source"],"snapshot_sha256")?,text(archive,"page_id")?,text(archive,"digest")?,rows.len() as i64,inserted.len() as i64,observed as i64]).map_err(sql_error)?;
         let evidence = json!({"status":"known","source":"authenticated_adapter","self_id":text(archive,"self_user_id")?,"observed_at":observed as f64/1_000_000.});
         tx.execute("INSERT INTO account_self(platform,account,evidence_json,observed_at) VALUES(?,?,?,?) ON CONFLICT(platform,account) DO UPDATE SET evidence_json=excluded.evidence_json,observed_at=excluded.observed_at",params![platform,account,evidence.to_string(),observed as f64/1_000_000.]).map_err(sql_error)?;
-    }
-    for chat in changed_chats {
-        tx.execute(
-            "UPDATE reply_suggestions SET status='stale' WHERE platform=? AND account=? AND chat_id=? AND status IN ('queued','generating','ready')",
-            params![platform, account, chat],
-        )
-        .map_err(sql_error)?;
     }
     if let Some(checkpoint) = input.get("history_checkpoint") {
         let room = text(input, "chat_id")?;
@@ -232,27 +222,7 @@ pub(crate) fn delete(connection: &Connection, input: &Value) -> CoreResult<Value
             params![platform, account, chat, id],
         )
         .map_err(sql_error)?;
-        tx.execute(
-            "DELETE FROM response_unseen WHERE platform=? AND account=? AND chat_id=? AND msg_id=?",
-            params![platform, account, chat, id],
-        )
-        .map_err(sql_error)?;
-        tx.execute(
-            "DELETE FROM response_seen WHERE platform=? AND account=? AND chat_id=? AND msg_id=?",
-            params![platform, account, chat, id],
-        )
-        .map_err(sql_error)?;
     }
-    tx.execute("DELETE FROM trajectory_steps WHERE suggestion_id IN (SELECT suggestion_id FROM reply_suggestions WHERE platform=? AND account=? AND chat_id=?)",params![platform,account,chat]).map_err(sql_error)?;
-    tx.execute("DELETE FROM trajectory_evidence WHERE suggestion_id IN (SELECT suggestion_id FROM reply_suggestions WHERE platform=? AND account=? AND chat_id=?)",params![platform,account,chat]).map_err(sql_error)?;
-    tx.execute("DELETE FROM trajectory_runs WHERE suggestion_id IN (SELECT suggestion_id FROM reply_suggestions WHERE platform=? AND account=? AND chat_id=?)",params![platform,account,chat]).map_err(sql_error)?;
-    tx.execute("DELETE FROM response_trajectory WHERE suggestion_id IN (SELECT suggestion_id FROM reply_suggestions WHERE platform=? AND account=? AND chat_id=?)",params![platform,account,chat]).map_err(sql_error)?;
-    tx.execute(
-        "DELETE FROM reply_suggestions WHERE platform=? AND account=? AND chat_id=?",
-        params![platform, account, chat],
-    )
-    .map_err(sql_error)?;
-    tx.execute("UPDATE response_sessions SET suggestion_id=NULL,state=CASE WHEN state='open' THEN 'closed' ELSE state END,closed_at=CASE WHEN state='open' THEN ? ELSE closed_at END WHERE platform=? AND account=? AND chat_id=?",params![at,platform,account,chat]).map_err(sql_error)?;
     tx.commit().map_err(sql_error)?;
     Ok(json!({"changed":changed}))
 }
@@ -402,13 +372,83 @@ pub(crate) fn repair_internal_feeds(connection: &Connection) -> CoreResult<()> {
             tx.execute("UPDATE messages SET body=? WHERE platform='kakao' AND account=? AND chat_id=? AND msg_id=?",params![text,account,chat,id]).map_err(sql_error)?;
             tx.execute("INSERT INTO messages_fts(platform,account,chat_id,msg_id,body) VALUES('kakao',?,?,?,?)",params![account,chat,id,text]).map_err(sql_error)?;
         } else {
-            for table in ["response_unseen", "response_seen", "messages"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE platform='kakao' AND account=? AND chat_id=? AND msg_id=?"),params![account,chat,id]).map_err(sql_error)?;
-            }
+            tx.execute("DELETE FROM messages WHERE platform='kakao' AND account=? AND chat_id=? AND msg_id=?",params![account,chat,id]).map_err(sql_error)?;
         }
-        // Context changed: old generated text must not reuse an internal feed.
-        tx.execute("UPDATE reply_suggestions SET status='stale',text=NULL,generation_epoch=generation_epoch+1 WHERE platform='kakao' AND account=? AND chat_id=? AND status IN ('queued','generating','ready')",params![account,chat]).map_err(sql_error)?;
     }
     tx.commit().map_err(sql_error)?;
     Ok(())
+}
+
+fn numeric_id(value: &str) -> Option<&str> {
+    if value.is_empty() || value.len() > 64 || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(value.trim_start_matches('0'))
+}
+fn read_through(value: &Value) -> Option<&str> {
+    value["read_through"].as_str().and_then(numeric_id)
+}
+pub(crate) fn directory_unread(connection: &Connection, input: &Value) -> CoreResult<Value> {
+    let rows = input["chats"]
+        .as_array()
+        .filter(|v| v.len() <= 20_000)
+        .ok_or_else(|| error("invalid unread evidence batch"))?;
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| error("clock error"))?
+        .as_secs_f64();
+    let tx = connection.unchecked_transaction().map_err(sql_error)?;
+    for row in rows {
+        let (p, a, c) = (
+            text(row, "platform")?,
+            text(row, "account")?,
+            text(row, "chat_id")?,
+        );
+        let previous:Option<(String,f64)>=tx.query_row("SELECT evidence_json,observed_at FROM unread_evidence WHERE platform=? AND account=? AND chat_id=?",params![p,a,c],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(sql_error)?;
+        let old = previous
+            .as_ref()
+            .and_then(|(raw, _)| serde_json::from_str::<Value>(raw).ok())
+            .unwrap_or(Value::Null);
+        let previous_cursor = read_through(&old);
+        let supplied_cursor = read_through(row);
+        if let (Some(old), Some(new)) = (previous_cursor, supplied_cursor) {
+            if (new.len(), new) < (old.len(), old) {
+                continue;
+            }
+        }
+        let cursor = supplied_cursor.or(previous_cursor);
+        let cursor_advanced = cursor != previous_cursor;
+        let same = previous
+            .as_ref()
+            .and_then(|(raw, _)| serde_json::from_str::<Value>(raw).ok())
+            .is_some_and(|old| {
+                old["status"]
+                    == if row["unread_count"].is_u64() {
+                        "known"
+                    } else {
+                        "unknown"
+                    }
+                    && old["count"] == row["unread_count"]
+                    && !cursor_advanced
+            });
+        let observed_at = if same {
+            previous.as_ref().unwrap().1
+        } else {
+            at
+        };
+        let mut value = if let Some(count) = row["unread_count"].as_u64() {
+            json!({"chat":{"platform":p,"account":a,"chat_id":c},"status":"known","source":"platform","count":count,"observed_at":observed_at})
+        } else {
+            json!({"chat":{"platform":p,"account":a,"chat_id":c},"status":"unknown","source":"unknown","count":null,"reason":"unsupported","observed_at":observed_at})
+        };
+        if let Some(cursor) = cursor {
+            value["read_through"] = json!(if cursor.is_empty() { "0" } else { cursor });
+        }
+        if same && old["read_all_operation_id"].is_string() {
+            value["read_all_operation_id"] = old["read_all_operation_id"].clone();
+        }
+        tx.execute("INSERT INTO unread_evidence(platform,account,chat_id,evidence_json,observed_at) VALUES(?,?,?,?,?) ON CONFLICT(platform,account,chat_id) DO UPDATE SET evidence_json=excluded.evidence_json,observed_at=excluded.observed_at",params![p,a,c,value.to_string(),observed_at]).map_err(sql_error)?;
+    }
+    tx.commit().map_err(sql_error)?;
+    Ok(json!({"stored":rows.len()}))
 }

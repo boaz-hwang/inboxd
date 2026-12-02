@@ -27,7 +27,8 @@ use crate::NativeHost;
 
 const DEFAULT_QUEUE_CAPACITY: usize = 64;
 const MAX_QUEUE_CAPACITY: usize = 4096;
-const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+// Includes integrity checks and transactional schema upgrades on the encrypted store.
+const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
 const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_TIMEOUT: Duration = Duration::from_secs(60);
@@ -101,6 +102,7 @@ pub enum StorageOperation {
     CoverageFor,
     GetMessage,
     RecordUnreadState,
+    DirectoryUnread,
     RecordAccountIdentity,
     RecentEvidence,
     RecentMessages,
@@ -123,23 +125,6 @@ pub enum StorageOperation {
     SafetyListPendingPage,
     SafetyGetIntent,
     SafetyReject,
-    ResponsePrepare,
-    ResponseUnread,
-    ResponseOpen,
-    ResponseGet,
-    ResponseSeen,
-    ResponseReadSyncPending,
-    ResponseReadSyncFinish,
-    ResponseFeedback,
-    ResponseNext,
-    ResponseSendComplete,
-    ResponseGenerationClaim,
-    ResponseGenerationFinish,
-    ResponseTrajectoryList,
-    ResponseTrajectoryDelete,
-    ResponseSettings,
-    ResponseEvidence,
-    ResponseObserve,
 }
 
 impl StorageOperation {
@@ -151,6 +136,7 @@ impl StorageOperation {
             Self::ReadSyncState => "store.readSyncState",
             Self::CoverageFor => "store.coverageFor",
             Self::GetMessage => "store.getMessage",
+            Self::DirectoryUnread => "observations.directoryUnread",
             Self::RecordUnreadState => "store.recordUnreadState",
             Self::RecordAccountIdentity => "store.recordAccountIdentity",
             Self::RecentEvidence => "store.recentEvidence",
@@ -174,23 +160,6 @@ impl StorageOperation {
             Self::SafetyListPendingPage => "safety.listPendingPage",
             Self::SafetyGetIntent => "safety.getIntent",
             Self::SafetyReject => "safety.reject",
-            Self::ResponsePrepare => "response.prepare",
-            Self::ResponseUnread => "response.unread",
-            Self::ResponseOpen => "response.open",
-            Self::ResponseGet => "response.get",
-            Self::ResponseSeen => "response.seen",
-            Self::ResponseReadSyncPending => "response.readSync.pending",
-            Self::ResponseReadSyncFinish => "response.readSync.finish",
-            Self::ResponseFeedback => "response.feedback",
-            Self::ResponseNext => "response.next",
-            Self::ResponseSendComplete => "response.sendComplete",
-            Self::ResponseGenerationClaim => "response.generationClaim",
-            Self::ResponseGenerationFinish => "response.generationFinish",
-            Self::ResponseTrajectoryList => "response.trajectory.list",
-            Self::ResponseTrajectoryDelete => "response.trajectory.delete",
-            Self::ResponseSettings => "response.settings",
-            Self::ResponseEvidence => "response.evidence",
-            Self::ResponseObserve => "response.observe",
         }
     }
 }
@@ -271,11 +240,14 @@ fn contain_actor_call(
     }
 }
 
-fn validate_timeout(timeout: Duration, field: &str) -> CoreResult<()> {
-    if timeout.is_zero() || timeout > MAX_TIMEOUT {
+fn validate_timeout(timeout: Duration, field: &str, maximum: Duration) -> CoreResult<()> {
+    if timeout.is_zero() || timeout > maximum {
         Err(CoreError::new(
             "ActorConfigurationError",
-            format!("{field} must be greater than zero and at most 60 seconds"),
+            format!(
+                "{field} must be greater than zero and at most {} seconds",
+                maximum.as_secs()
+            ),
         ))
     } else {
         Ok(())
@@ -291,9 +263,13 @@ impl StorageActor {
             ));
         }
 
-        validate_timeout(config.startup_timeout, "startup timeout")?;
-        validate_timeout(config.call_timeout, "call timeout")?;
-        validate_timeout(config.shutdown_timeout, "shutdown timeout")?;
+        validate_timeout(
+            config.startup_timeout,
+            "startup timeout",
+            DEFAULT_STARTUP_TIMEOUT,
+        )?;
+        validate_timeout(config.call_timeout, "call timeout", MAX_TIMEOUT)?;
+        validate_timeout(config.shutdown_timeout, "shutdown timeout", MAX_TIMEOUT)?;
 
         let queue_capacity = config.queue_capacity;
         let startup_timeout = config.startup_timeout;
@@ -317,7 +293,7 @@ impl StorageActor {
             .host
             .execute("daemon.recoverInterruptedSends", &Value::Null)?;
         owner.host.execute("ownerSend.recover", &Value::Null)?;
-        owner.host.execute("response.recover", &Value::Null)?;
+        owner.host.execute("observations.repair", &Value::Null)?;
         owner.host.execute("store.diagnose", &Value::Null)?;
         if startup_started.elapsed() > startup_timeout {
             return Err(CoreError::new(

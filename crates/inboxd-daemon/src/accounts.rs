@@ -77,14 +77,12 @@ pub(crate) struct AccountService {
     run_worker: Option<WorkerCall>,
     storage: Option<Arc<StorageActor>>,
     events: Option<Arc<crate::server::EventHub>>,
-    replies: Option<Arc<crate::reply::ReplyService>>,
     pub(crate) work: crate::work_status::WorkStatus,
     searches: std::sync::Mutex<search::SearchJobs>,
     observation_sequence: std::sync::atomic::AtomicU64,
     slots: Vec<Entry>,
     pages: std::sync::Mutex<BTreeMap<u64, (std::time::Instant, Value)>>,
     sequence: std::sync::atomic::AtomicU64,
-    pub(crate) read_sync: Mutex<()>,
     history_lock: Mutex<()>,
 }
 impl AccountService {
@@ -93,13 +91,11 @@ impl AccountService {
             run_worker: None,
             storage: None,
             events: None,
-            replies: None,
             work: Default::default(),
             searches: Default::default(),
             observation_sequence: std::sync::atomic::AtomicU64::new(0),
             pages: Default::default(),
             sequence: std::sync::atomic::AtomicU64::new(0),
-            read_sync: Mutex::new(()),
             history_lock: Mutex::new(()),
             slots: configs
                 .into_iter()
@@ -133,22 +129,8 @@ impl AccountService {
         self.events = Some(events);
         self
     }
-    pub(crate) fn with_replies(mut self, replies: Arc<crate::reply::ReplyService>) -> Self {
-        self.replies = Some(replies);
-        self
-    }
     pub(crate) async fn list(&self, params: &Value) -> Result<Value, String> {
         self.list_filtered(params, None).await
-    }
-    pub(crate) async fn accessible_chats(&self) -> Vec<Value> {
-        let mut chats = Vec::new();
-        for entry in &self.slots {
-            let slot = entry.slot.lock().await;
-            for row in &slot.chats {
-                chats.push(crate::reply::storage_chat(json!({"platform":row["platform"],"account":row["account"],"chat_id":row["chat_id"]})));
-            }
-        }
-        chats
     }
     async fn list_filtered(
         &self,
@@ -159,7 +141,7 @@ impl AccountService {
             let (id, offset) = cursor.split_once(':').ok_or("목록을 다시 불러오세요")?;
             let id = id.parse::<u64>().map_err(|_| "잘못된 목록 커서")?;
             let offset = offset.parse::<usize>().map_err(|_| "잘못된 목록 커서")?;
-            let mut result = {
+            let result = {
                 let pages = self.pages.lock().unwrap();
                 let (created, snapshot) = pages.get(&id).ok_or("목록을 다시 불러오세요")?;
                 if created.elapsed() > Duration::from_secs(120) {
@@ -167,7 +149,8 @@ impl AccountService {
                 }
                 directory_page(snapshot, id, offset)?
             };
-            self.enrich_directory(&mut result).await?;
+            self.record_unread_evidence(result["chats"].as_array().unwrap())
+                .await?;
             return Ok(result);
         }
         let background = params["background"] == true;
@@ -284,7 +267,7 @@ impl AccountService {
         let id = self
             .sequence
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut result = directory_page(&value, id, 0)?;
+        let result = directory_page(&value, id, 0)?;
         if !result["next_cursor"].is_null() {
             let mut pages = self.pages.lock().unwrap();
             pages.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(120));
@@ -293,46 +276,22 @@ impl AccountService {
             }
             pages.insert(id, (std::time::Instant::now(), value));
         }
-        self.enrich_directory(&mut result).await?;
+        self.record_unread_evidence(result["chats"].as_array().unwrap())
+            .await?;
         Ok(result)
-    }
-    async fn enrich_directory(&self, result: &mut Value) -> Result<(), String> {
-        let Some(storage) = &self.storage else {
-            return Ok(());
-        };
-        let rows = result["chats"].as_array().cloned().unwrap_or_default();
-        self.record_unread_evidence(&rows).await?;
-        if let Some(chats) = result["chats"].as_array_mut() {
-            for row in chats {
-                let mut scope = crate::reply::storage_chat(
-                    json!({"platform":row["platform"],"account":row["account"],"chat_id":row["chat_id"]}),
-                );
-                row["unread"] = storage
-                    .call_async(StorageOperation::ResponseUnread, scope.clone())
-                    .await
-                    .map_err(|e| e.message)?;
-                scope["runtime_version"] = json!(crate::reply::runtime_version());
-                let prepared = storage
-                    .call_async(StorageOperation::ResponsePrepare, scope)
-                    .await
-                    .map_err(|e| e.message)?;
-                row["suggestion_status"] = prepared["status"].clone();
-                if prepared["status"] == "queued" {
-                    if let Some(replies) = &self.replies {
-                        replies.observe(crate::reply::storage_chat(json!({"platform":row["platform"],"account":row["account"],"chat_id":row["chat_id"]}))).await;
-                    }
-                }
-            }
-        }
-        Ok(())
     }
     pub(super) async fn record_unread_evidence(&self, rows: &[Value]) -> Result<(), String> {
         let Some(storage) = &self.storage else {
             return Ok(());
         };
-        let stored=rows.iter().map(|row|{let mut value=crate::reply::storage_chat(json!({"platform":row["platform"],"account":row["account"],"chat_id":row["chat_id"]}));value["unread_count"]=row["unread_count"].clone();value["read_through"]=row["read_through"].clone();value}).collect::<Vec<_>>();
+        let rows: Vec<_> = rows.iter().map(|row| {
+            let platform = row["platform"].as_str().unwrap_or_default();
+            json!({"platform":platform, "account":row["account"],
+                "chat_id":crate::accounts_backend::storage_keys::chat(platform, row["chat_id"].as_str().unwrap_or_default()),
+                "unread_count":row["unread_count"], "read_through":row["read_through"]})
+        }).collect();
         storage
-            .call_async(StorageOperation::ResponseEvidence, json!({"chats":stored}))
+            .call_async(StorageOperation::DirectoryUnread, json!({"chats":rows}))
             .await
             .map_err(|e| e.message)?;
         Ok(())
@@ -709,27 +668,6 @@ impl AccountService {
         .await;
         work.finish(result.is_ok());
         result
-    }
-    pub(crate) async fn mark_read(&self, task: &Value) -> Result<Value, String> {
-        let platform = task["platform"].as_str().ok_or("메신저 없음")?;
-        let account = task["account"].as_str().ok_or("계정 없음")?;
-        let entry = self
-            .slots
-            .iter()
-            .find(|entry| entry.config.platform == platform && entry.config.account == account)
-            .ok_or("연결된 계정 없음")?;
-        if {
-            let slot = entry.slot.lock().await;
-            !slot.loaded || slot.failed
-        } {
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                self.list_filtered(&json!({"refresh":true}), Some((platform, account))),
-            )
-            .await
-            .map_err(|_| "계정 채팅 목록 조회 시간 초과")??;
-        }
-        self.dispatch_query("mark_read", &json!({"platform":task["platform"],"account":task["account"],"chat_id":task["chat_id"],"message_id":task["cursor"]})).await
     }
     /// Fixed binding workers and account reads use different provider sessions,
     /// but must share the same cache invalidation boundary. Keep the marker alive

@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-const clientPackages = ["cli", "tui", "mcp", "host", "connect"] as const;
+const clientPackages = ["cli", "mcp", "host", "connect"] as const;
 const source = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 
 async function walk(dir: string): Promise<string[]> {
@@ -39,7 +39,7 @@ for (const packageName of clientPackages) {
       // shareable while static and dynamic runtime imports are rejected.
       const runtimeCore = inboxdCore(specifier);
       const connectionImport = /(?:^|\/)(?:connect|setup-runtime)(?:\/|\.|$)/.test(specifier);
-      const uiImport = /(?:^|\/)(?:cli|tui|mcp)(?:\/|$)/.test(specifier);
+      const uiImport = /(?:^|\/)(?:cli|mcp)(?:\/|$)/.test(specifier);
       const importsProvider = /(?:^|\/)(?:platforms|contrib)(?:\/|$)|^agent-messenger/.test(specifier);
       const dataInternals = specifier === "bun:sqlite" || specifier === "bun:ffi"
         || /(?:^|\/)(?:native|store|sync|safety|daemon|accounts)(?:\/|$)/.test(specifier) || runtimeCore;
@@ -61,4 +61,4 @@ if (violations.length) {
   console.error(violations.join("\n"));
   process.exit(1);
 }
-console.log("CLI/TUI/MCP + connection/host import boundaries: OK");
+console.log("CLI/MCP + connection/host import boundaries: OK");

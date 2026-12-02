@@ -90,17 +90,9 @@ async fn history_exports_require_authenticated_local_owner() {
             json!({"role":"sender","sender_token":token.trim()}),
         )
         .await;
-    assert!(
-        owner
-            .request("trajectory.list", json!({"history_candidates":true}))
-            .await["candidates"]
-            .is_array()
-    );
-    assert!(
-        owner
-            .request("trajectory.list", json!({"history_inventory":true}))
-            .await["rooms"]
-            .is_array()
+    assert_eq!(
+        owner.request_frame("trajectory.list", json!({})).await["ok"],
+        false
     );
     drop(owner);
     shutdown(daemon).await;

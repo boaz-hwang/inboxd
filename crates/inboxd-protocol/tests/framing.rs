@@ -7,7 +7,7 @@ use serde_json::json;
 #[test]
 fn frozen_method_surface_and_additive_capability_event_are_exact() {
     assert_eq!(LEGACY_REQUEST_METHODS.len(), 21);
-    assert_eq!(REQUEST_METHODS.len(), 36);
+    assert_eq!(REQUEST_METHODS.len(), 26);
     assert_eq!(
         LEGACY_REQUEST_METHODS[18..],
         ["settings.get", "settings.update", "subscribe"]
@@ -23,16 +23,6 @@ fn frozen_method_surface_and_additive_capability_event_are_exact() {
             "slack.accounts",
             "slack.api",
             "message.send",
-            "response.open",
-            "response.get",
-            "response.seen",
-            "response.feedback",
-            "response.next",
-            "trajectory.list",
-            "trajectory.delete",
-            "trajectory.settings",
-            "reply.status",
-            "reply.setEnabled"
         ]
     );
     assert_eq!(

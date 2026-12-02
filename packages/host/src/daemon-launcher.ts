@@ -5,13 +5,14 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_READINESS_TIMEOUT_MS = 60_000;
+// Allow the storage owner to finish large, transactional schema upgrades.
+const DEFAULT_READINESS_TIMEOUT_MS = 200_000;
 // Owner status includes durable store health; a healthy encrypted store may
 // take longer than 200 ms. Each probe still shares the overall readiness deadline.
 const STATUS_PROBE_TIMEOUT_MS = 10_000;
 const POLL_INTERVAL_MS = 25;
 const TERMINATION_GRACE_MS = 250;
-const SAFE_ENV_KEYS = ["HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR", "INBOXD_REPLY_MODEL", "INBOXD_REPLY_PYTHON"] as const;
+const SAFE_ENV_KEYS = ["HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR"] as const;
 
 export const defaultDaemonBinary = fileURLToPath(
   new URL("../../../target/inboxd-product/release/inboxd-daemon", import.meta.url),
@@ -33,8 +34,8 @@ type ChildExit =
 
 function readinessTimeout(value: number | undefined): number {
   const timeout = value ?? DEFAULT_READINESS_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 60_000) {
-    throw new Error("daemon readiness timeout must be an integer from 1 to 60000 milliseconds");
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > DEFAULT_READINESS_TIMEOUT_MS) {
+    throw new Error("daemon readiness timeout must be an integer from 1 to 200000 milliseconds");
   }
   return timeout;
 }

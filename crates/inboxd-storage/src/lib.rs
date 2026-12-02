@@ -5,7 +5,6 @@ mod actor;
 mod archive;
 mod observations;
 mod owner_sends;
-mod responses;
 mod serialization;
 
 pub use actor::{StorageActor, StorageActorConfig, StorageOperation};
@@ -257,8 +256,12 @@ impl NativeHost {
 
     /// Input and output are core wire values, not unencoded Rust strings.
     pub fn execute(&self, op: &str, input: &Value) -> CoreResult<Value> {
-        if op == "response.recover" {
+        if op == "observations.repair" {
             observations::repair_internal_feeds(&self.connection)?;
+            return Ok(Value::Null);
+        }
+        if op == "observations.directoryUnread" {
+            return observations::directory_unread(&self.connection, input);
         }
         if op == "observations.delete" {
             return observations::delete(&self.connection, input);
@@ -280,9 +283,6 @@ impl NativeHost {
         if op.starts_with("ownerSend.") {
             return owner_sends::execute(&self.connection, op, input);
         }
-        if op.starts_with("response.") {
-            return responses::execute(&self.connection, op, input);
-        }
         if op == "store.diagnose" && self.integrity_verified.load(Ordering::Acquire) {
             let cached = json!({ "integrity_ok": true });
             return self.finish_diagnosis(inboxd_core::call(op, &cached, self)?);
@@ -299,9 +299,9 @@ impl NativeHost {
 
     fn finish_diagnosis(&self, mut result: Value) -> CoreResult<Value> {
         if let Some(provenance) = &self.provenance {
-            let diagnosis = result.as_object_mut().ok_or_else(|| {
-                CoreError::new("CoreError", "store diagnosis must be an object")
-            })?;
+            let diagnosis = result
+                .as_object_mut()
+                .ok_or_else(|| CoreError::new("CoreError", "store diagnosis must be an object"))?;
             diagnosis.insert("provenance".into(), provenance.clone());
             let ready = diagnosis.get("ready").and_then(Value::as_bool) == Some(true);
             diagnosis.insert("ready".into(), Value::Bool(ready));

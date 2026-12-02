@@ -3,17 +3,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createUdsCliHandlers, runCli } from "../packages/cli/src/index.ts";
 import { connectUdsTransport } from "../packages/cli/src/transport.ts";
 import { createAgentProtocolRequester, createToolHandlers } from "../packages/mcp/src/index.ts";
-import { ReconnectingProtocolClient, type ProtocolMessage, type ProtocolTransport } from "../packages/protocol/src/index.ts";
-import { createInitialState } from "../packages/tui/src/index.ts";
-import { createConnectedTuiController } from "../packages/tui/src/main.ts";
-import { readOwnerToken } from "../packages/host/src/owner-token.ts";
-import { connectTuiUdsTransport } from "../packages/tui/src/transport.ts";
+import { ReconnectingProtocolClient } from "../packages/protocol/src/index.ts";
 import {
   FIXTURE_CHAT,
   FIXTURE_INTERVAL,
   RawUdsConnection,
   RustDaemonHarness,
-  waitFor,
 } from "./helpers/rust-daemon-harness.ts";
 
 const harnesses: RustDaemonHarness[] = [];
@@ -21,7 +16,6 @@ const clients: Array<{ stop(): void }> = [];
 const describeWithRustDaemon = process.env.INBOXD_DAEMON_BIN ? describe : describe.skip;
 const testWithConfiguredWorkers = process.env.INBOXD_DAEMON_BIN && process.env.INBOXD_FAKE_WORKER_BIN ? test : test.skip;
 
-const CONFIGURED_INTERVAL = { from_ts: 1_726_650_000, to_ts: 1_726_653_600 } as const;
 const SLACK_RESOURCE = { v: 1 as const, kind: "chat" as const, platform: "slack", account: "work", chat_id: "C0123" };
 const TELEGRAM_RESOURCE = { v: 1 as const, kind: "chat" as const, platform: "telegram", account: "personal", chat_id: "telegram:chat:42" };
 const KAKAO_LOCAL_RESOURCE = { v: 1 as const, kind: "chat" as const, platform: "kakao", account: "stable:personal", chat_id: "stable:friends" };
@@ -64,10 +58,6 @@ function request(id: string, method: string, params: Record<string, unknown>) {
 
 function chat(resource: typeof SLACK_RESOURCE | typeof TELEGRAM_RESOURCE | typeof KAKAO_LOCAL_RESOURCE) {
   return { platform: resource.platform, account: resource.account, chat_id: resource.chat_id };
-}
-
-async function typeKeys(controller: { dispatchKey(key: string): Promise<void> }, value: string): Promise<void> {
-  for (const key of value) await controller.dispatchKey(key);
 }
 
 describeWithRustDaemon("release Rust daemon UDS parity", () => {
@@ -176,7 +166,7 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     subscriber.close();
   });
 
-  test("real CLI, MCP, and TUI consumers use the injected Rust lifecycle without a launcher cutover", async () => {
+  test("real CLI and MCP consumers use the injected Rust lifecycle without a launcher cutover", async () => {
     const harness = await fixture(true);
 
     const cli = createUdsCliHandlers({ socketPath: harness.socketPath, role: "reader" });
@@ -197,23 +187,6 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     expect(await tools.inbox_recent({ chats: [FIXTURE_CHAT], interval: FIXTURE_INTERVAL })).toMatchObject({ messages: [{ msg_id: "m2" }, { msg_id: "m1" }] });
     expect(await tools.inbox_evidence({ chats: [FIXTURE_CHAT], interval: FIXTURE_INTERVAL })).toMatchObject({ evidence: [{ message: { msg_id: "m2" } }, { message: { msg_id: "m1" } }] });
 
-    const controller = createConnectedTuiController({
-      role: "sender",
-      senderToken: readOwnerToken(harness.socketPath),
-      connect: () => connectTuiUdsTransport(harness.socketPath, "sender"),
-    });
-    clients.push(controller);
-    controller.setActiveChat(FIXTURE_CHAT);
-    controller.setSearch({ chat: FIXTURE_CHAT, interval: FIXTURE_INTERVAL, query: "needle" });
-    await controller.start();
-    expect(controller.state.connection.status).toBe("connected");
-    expect(controller.state.views.inbox.status).toBe("ready");
-    expect(controller.state.views.inbox.data).toMatchObject([
-      { id: "m2", body: "fixture second needle" },
-      { id: "m1", body: "fixture first" },
-    ]);
-    await controller.dispatchKey("2");
-    expect(controller.state.views.search.data).toMatchObject([{ id: "m2", body: "fixture second needle" }]);
   });
 
   testWithConfiguredWorkers("CLI and delegated MCP share the same durable direct-send identity", async () => {
@@ -233,7 +206,7 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     await expect(tools.message_send({ ...payload, body: "different content" })).rejects.toThrow();
   });
 
-  testWithConfiguredWorkers("configured release daemon authenticates four fixed workers and the real TUI fails closed after worker loss", async () => {
+  testWithConfiguredWorkers("configured release daemon authenticates four fixed workers", async () => {
     const harness = new RustDaemonHarness({
       providers: CONFIGURED_PROVIDERS,
       fixedWorkerBinary: process.env.INBOXD_FAKE_WORKER_BIN!,
@@ -259,139 +232,6 @@ describeWithRustDaemon("release Rust daemon UDS parity", () => {
     ]);
 
     const transmitted: Record<string, any>[] = [];
-    const controller = createConnectedTuiController({
-      // Scope workers exercise backfill and the shared direct-send executor.
-      initialState: { ...createInitialState(), accountMode: false },
-      role: "sender",
-      senderToken: readOwnerToken(harness.socketPath),
-      connect: async () => {
-        const inner = await connectTuiUdsTransport(harness.socketPath, "sender");
-        return {
-          send(message: ProtocolMessage) {
-            if (message.type === "request" && message.method === "message.send") transmitted.push(message.params);
-            inner.send(message);
-          },
-          onMessage: inner.onMessage.bind(inner), onClose: inner.onClose.bind(inner), close: inner.close.bind(inner),
-        };
-      },
-    });
-    clients.push(controller);
-    await controller.start();
-
-    controller.setActiveResource(SLACK_RESOURCE);
-    controller.setSearch({ chat: chat(SLACK_RESOURCE), interval: CONFIGURED_INTERVAL, query: "" });
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("b");
-    expect(controller.state.notice).toContain("backfill requested");
-    expect(await observer.request("message.get", { chat: chat(SLACK_RESOURCE), msg_id: "m1" })).toMatchObject({ message: { body: "slack fixed-worker message" } });
-    await controller.dispatchKey("c");
-    await typeKeys(controller, "slack proposal");
-    await controller.dispatchKey("Enter");
-
-    controller.setActiveResource(TELEGRAM_RESOURCE);
-    controller.setSearch({ chat: chat(TELEGRAM_RESOURCE), interval: CONFIGURED_INTERVAL, query: "" });
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("b");
-    await controller.dispatchKey("3");
-    expect(controller.state.views.chat.data).toMatchObject([{ id: "m1", body: "telegram fixed-worker message" }]);
-    await controller.dispatchKey("r");
-    await typeKeys(controller, "telegram reply");
-    await controller.dispatchKey("Enter");
-
-    controller.setActiveResource(KAKAO_LOCAL_RESOURCE);
-    controller.setSearch({ chat: chat(KAKAO_LOCAL_RESOURCE), interval: CONFIGURED_INTERVAL, query: "" });
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("b");
-    expect(controller.state.notice).toContain("backfill requested");
-    expect(await observer.request("message.get", { chat: chat(KAKAO_LOCAL_RESOURCE), msg_id: "m1" })).toMatchObject({ message: { body: "kakao-local fixed-worker message" } });
-
-    controller.setActiveResource(KAKAO_OFFICIAL_RESOURCE);
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("c");
-    await typeKeys(controller, "template-1");
-    await controller.dispatchKey("Enter");
-    await typeKeys(controller, '{"amount":1000}');
-    await controller.dispatchKey("Enter");
-    await typeKeys(controller, "approved preview");
-    await controller.dispatchKey("Enter");
-
-    expect(transmitted).toHaveLength(3);
-    expect(transmitted).toEqual(expect.arrayContaining([
-      expect.objectContaining({ envelope: expect.objectContaining({ destination: SLACK_RESOURCE, content: { mode: "text", body: "slack proposal" } }) }),
-      expect.objectContaining({ envelope: expect.objectContaining({ destination: TELEGRAM_RESOURCE, content: { mode: "text", body: "telegram reply" }, reply: { parent_id: "m1" } }) }),
-      expect.objectContaining({ envelope: { v: 2, destination: KAKAO_OFFICIAL_RESOURCE, content: { mode: "approved_template", template_id: "template-1", arguments: { amount: 1000 }, preview: "approved preview" } } }),
-    ]));
-    for (const request of transmitted) {
-      const result = await observer.request("send.status", { id: request.request_id as string });
-      expect(["Sent", "Verified"]).toContain(result.state as string);
-    }
-    expect(controller.state.lastSend?.state).toBe("Sent");
-    const beforeWorkerLoss = transmitted.length;
-    harness.removeFixedWorker("slack");
-    await controller.receiveEvent("capability.changed");
-    expect(controller.state.capabilities.data.find(item => item.resource.kind === "chat" && item.resource.platform === "slack")?.auth).toMatchObject({ state: "unknown", reason: "worker_unavailable" });
-    controller.setActiveResource(SLACK_RESOURCE);
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("c");
-    expect(controller.state.composeActive).toBe(false);
-    expect(controller.state.notice).toMatch(/capability refresh|AUTH unknown reason=worker_unavailable/);
-    expect(transmitted).toHaveLength(beforeWorkerLoss);
   });
 
-  testWithConfiguredWorkers("lost direct-send response stays uncertain in the real TUI and status recovery never resends", async () => {
-    const harness = new RustDaemonHarness({ providers: CONFIGURED_PROVIDERS, fixedWorkerBinary: process.env.INBOXD_FAKE_WORKER_BIN! });
-    harnesses.push(harness);
-    await harness.start();
-    let dropResponse = true;
-    let sends = 0;
-    let completedOutcome: unknown;
-    let statusRequests = 0;
-    const controller = createConnectedTuiController({
-      initialState: { ...createInitialState(), accountMode: false },
-      role: "sender", senderToken: readOwnerToken(harness.socketPath),
-      connect: async () => {
-        const inner = await connectTuiUdsTransport(harness.socketPath, "sender");
-        return {
-          send(message: ProtocolMessage) {
-            if (message.type === "request" && message.method === "message.send") sends++;
-            if (message.type === "request" && message.method === "send.status") statusRequests++;
-            inner.send(message);
-          },
-          onMessage(listener: (message: ProtocolMessage) => void) {
-            return inner.onMessage(message => {
-              if (dropResponse && message.type === "response" && message.method === "message.send" && message.ok) {
-                completedOutcome = message.result;
-                dropResponse = false;
-                inner.close();
-                return;
-              }
-              listener(message);
-            });
-          },
-          onClose: inner.onClose.bind(inner), close: inner.close.bind(inner),
-        } satisfies ProtocolTransport;
-      },
-    });
-    clients.push(controller);
-    await controller.start();
-    controller.setActiveResource(SLACK_RESOURCE);
-    await controller.dispatchKey("3");
-    await controller.dispatchKey("c");
-    await typeKeys(controller, "response loss must not retry");
-    await controller.dispatchKey("Enter");
-    expect(dropResponse).toBe(false);
-    expect(completedOutcome).toMatchObject({ state: expect.stringMatching(/^(Sent|Verified)$/) });
-    expect(controller.state.lastSend?.state).toBe("Uncertain");
-    expect(typeof controller.state.lastSend?.requestId).toBe("string");
-    const requestId = controller.state.lastSend!.requestId;
-    expect(sends).toBe(1);
-    await controller.start();
-    await waitFor(() => controller.state.connection.status === "connected");
-    await controller.dispatchKey("s");
-    expect(statusRequests).toBe(1);
-    expect(controller.state.lastSend?.requestId).toBe(requestId);
-    expect(["Sent", "Verified"], controller.state.notice).toContain(controller.state.lastSend!.state);
-    await controller.dispatchKey("a");
-    expect(sends).toBe(1);
-  });
 });

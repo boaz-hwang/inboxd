@@ -2,8 +2,6 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { basename } from "node:path";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { MAX_ATTACHMENT_BYTES, parseLocalAttachment, type LocalAttachment } from "../../protocol/src/index.ts";
 
 /** One bounded, regular-file read; never follow a replaced symlink or block on a FIFO. */
@@ -35,15 +33,4 @@ export async function readSelectedAttachment(value: LocalAttachment): Promise<Bu
   const bytes = await readRegularFile(file.path);
   if (bytes.length !== file.size || digest(bytes) !== file.sha256) throw new Error("파일이 변경되었습니다. 다시 선택하세요");
   return bytes;
-}
-export async function pickAttachment(): Promise<LocalAttachment | undefined> {
-  if (process.platform !== "darwin") throw new Error("파일 선택은 현재 macOS에서 지원합니다");
-  let stdout: string;
-  try {
-    ({ stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", 'POSIX path of (choose file with prompt "첨부할 파일 선택 (최대 100 MiB)")'], { encoding: "utf8", timeout: 300_000, maxBuffer: 16_384 }));
-  } catch (error) {
-    if (String((error as { stderr?: string }).stderr).includes("(-128)")) return undefined;
-    throw new Error("파일 선택 창을 열지 못했습니다");
-  }
-  return describeAttachment(stdout.replace(/\r?\n$/, ""));
 }
