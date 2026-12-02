@@ -259,3 +259,14 @@ test("CLI search preserves remote scope, mode and pagination instead of falling 
     expect(result.worker_running).toBe(false);
   }
 });
+
+test("Slack upload describes the selected file and sends with the caller's stable ID", async () => {
+  const source = `${import.meta.dir}/cli.test.ts`;
+  let input: unknown;
+  const handlers = { send: async (request: unknown) => { input = request; return { state: "Sent", receipt: "F1" }; } } as unknown as CliHandlers;
+  const request_id = "fixture-upload-request-1";
+  const result = await runCli(["slack", "upload", "work", "C1", source, request_id], { handlers, write() {} });
+  expect(result).toEqual({ state: "Sent", receipt: "F1", request_id });
+  expect(input).toMatchObject({ request_id, chat: { platform: "slack", account: "work", chat_id: "C1" },
+    file: { name: "cli.test.ts", size: Bun.file(source).size, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+});

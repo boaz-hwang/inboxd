@@ -228,6 +228,26 @@ pub(crate) struct LocalAttachment {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SlackApiEncoding {
+    #[serde(rename = "form")]
+    Form,
+    #[serde(rename = "get")]
+    Get,
+    #[serde(rename = "json")]
+    Json,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SlackApiResultData {
+    pub(crate) ok: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SlackApiResult {
+    pub(crate) data: SlackApiResultData,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SlackUsersListParams {
     pub(crate) limit: SafeInteger,
@@ -705,6 +725,12 @@ pub(crate) struct TelegramLeaveResult {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 pub(crate) enum PrimitiveRequest {
+    #[serde(rename = "slack_api")]
+    SlackApi {
+        method: String,
+        params: serde_json::Map<String, serde_json::Value>,
+        encoding: SlackApiEncoding,
+    },
     #[serde(rename = "slack.users.list")]
     SlackUsersList { params: SlackUsersListParams },
     #[serde(rename = "slack.users.info")]
@@ -811,6 +837,7 @@ pub(crate) enum PrimitiveRequest {
 }
 #[derive(Debug)]
 pub(crate) enum PrimitiveResult {
+    SlackApi(SlackApiResult),
     SlackUsersList(SlackUsersListResult),
     SlackUsersInfo(SlackUsersInfoResult),
     SlackClientCounts(SlackClientCountsResult),
@@ -849,6 +876,7 @@ impl PrimitiveRequest {
         value: serde_json::Value,
     ) -> Result<PrimitiveResult, serde_json::Error> {
         Ok(match self {
+            Self::SlackApi { .. } => PrimitiveResult::SlackApi(serde_json::from_value(value)?),
             Self::SlackUsersList { .. } => {
                 PrimitiveResult::SlackUsersList(serde_json::from_value(value)?)
             }

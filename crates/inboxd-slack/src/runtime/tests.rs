@@ -358,3 +358,33 @@ fn malformed_vendor_ids_become_rescans_without_poisoning_the_hint_pipe() {
     assert!(events.gap.load(Ordering::SeqCst));
     assert_eq!(rx.try_recv().unwrap(), json!({"event":"changed"}));
 }
+
+#[tokio::test]
+async fn owner_api_preserves_slack_results_and_restricts_method_to_fixed_origin() {
+    let (url, requests, server) = mock(vec![
+        (200, json!({"ok":true,"message":{"channel":"C1"}})),
+        (
+            200,
+            json!({"ok":false,"error":"missing_scope","needed":"reactions:write"}),
+        ),
+    ])
+    .await;
+    let account = account(url, "/nonexistent-helper".into());
+    let mut request = json!({"op":"slack_api","method":"https://example.com","params":{"channel":"C1"},"encoding":"json"});
+    assert_eq!(account.dispatch(request.clone()).await, Err(Error::Request));
+    request["method"] = json!("chat.update");
+    assert_eq!(
+        account.dispatch(request.clone()).await.unwrap()["data"]["message"]["channel"],
+        "C1"
+    );
+    request["method"] = json!("reactions.get");
+    request["encoding"] = json!("get");
+    let error = account.dispatch(request).await.unwrap();
+    assert_eq!(error["data"]["error"], "missing_scope");
+    server.await.unwrap();
+    let calls = requests.lock().await;
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].starts_with("POST /chat.update "));
+    assert!(calls[0].ends_with("{\"channel\":\"C1\"}"));
+    assert!(calls[1].starts_with("GET /reactions.get?channel=C1 "));
+}

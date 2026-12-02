@@ -576,6 +576,34 @@ impl AccountService {
             json!({"progress":progress(&state),"read_performed":true,"event_count":rows.len(),"stored":stored["stored"],"inserted":stored["inserted"].as_array().map_or(0,Vec::len),"coverage_state":"unknown"}),
         )
     }
+    pub(crate) fn slack_accounts(&self) -> Value {
+        let accounts: Vec<_> = self
+            .slots
+            .iter()
+            .filter(|e| e.config.platform == "slack")
+            .map(|e| &e.config.account)
+            .collect();
+        json!({"accounts": accounts})
+    }
+
+    pub(crate) async fn slack_api(&self, params: &Value) -> Result<Value, String> {
+        let entry = self
+            .slots
+            .iter()
+            .find(|e| e.config.platform == "slack" && e.config.account == params["account"])
+            .ok_or("연결된 Slack 계정이 없습니다. inboxd slack accounts로 확인하세요")?;
+        let _admission = entry.schedule.admit(true)?;
+        let _send = entry.schedule.sends.lock().await;
+        let mut slot = entry.slot.lock().await;
+        slot.invalidate();
+        let mut io = WorkerTransport {
+            config: &entry.config,
+            schedule: &entry.schedule,
+        };
+        let result = io.call(json!({"op":"slack_api","method":params["method"],"params":params["params"],"encoding":params["encoding"]})).await?;
+        Ok(result["data"].clone())
+    }
+
     /// Owner-confirmed room mutation. Serialize with sends and fence older reads.
     pub(crate) async fn leave(&self, params: &Value) -> Result<Value, String> {
         let fields = params.as_object().ok_or("잘못된 나가기 요청")?;

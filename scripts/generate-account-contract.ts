@@ -8,6 +8,7 @@ const schema = JSON.parse(readFileSync(new URL("packages/accounts/schema/primiti
 };
 const pascal = (s: string) => s.split(/[._]/).map(p => p[0]!.toUpperCase() + p.slice(1)).join("");
 function ts(s: Schema): string {
+  if (s === "json_object") return "Record<string, unknown>";
   if (typeof s === "string") return (s === "integer" || s === "file_size") ? "number" : s === "nonempty" ? "string" : s;
   if ("optional" in s) return `(${ts(s.optional)}) | null`;
   if ("array" in s) return `Array<${ts(s.array)}>`;
@@ -23,13 +24,13 @@ for (const [op, def] of Object.entries(schema.operations)) {
 }
 out += `export interface PrimitiveResults {\n${Object.keys(schema.operations).map(op => `  ${JSON.stringify(op)}: ${pascal(op)}Result;`).join("\n")}\n}\n`;
 out += `export type PrimitiveRequest = ${Object.keys(schema.operations).map(op => pascal(op)+"Request").join(" | ")};\n`;
-out += 'export type ReadRequest = Exclude<PrimitiveRequest, { op: "kakao_send" | "kakao_mark_read" | "telegram_send" | "slack.chat.postMessage" | "slack_send_file" | "kakao_send_file" | "telegram_send_file" }>;\n';
+out += 'export type ReadRequest = Exclude<PrimitiveRequest, { op: "kakao_send" | "kakao_mark_read" | "telegram_send" | "slack.chat.postMessage" | "slack_api" | "slack_send_file" | "kakao_send_file" | "telegram_send_file" }>;\n';
 out += 'export type AccountRequest = PrimitiveRequest | { op: "batch"; requests: ReadRequest[] };\n';
 out += 'export type AccountResult = PrimitiveResults[keyof PrimitiveResults] | { results: PrimitiveResults[ReadRequest["op"]][] };\n';
 out += 'export type ResultFor<R extends AccountRequest> = R extends { op: "batch" } ? { results: PrimitiveResults[ReadRequest["op"]][] } : R extends PrimitiveRequest ? PrimitiveResults[R["op"]] : never;\n';
 const declarations: string[] = [];
 function rust(s: Schema, name: string, strict: boolean): string {
-  if (typeof s === "string") return ({string:"String", nonempty:"String", number:"f64", integer:"SafeInteger", file_size:"SafeInteger", boolean:"bool"} as Record<string,string>)[s] ?? s;
+  if (typeof s === "string") return ({json_object:"serde_json::Map<String, serde_json::Value>",string:"String", nonempty:"String", number:"f64", integer:"SafeInteger", file_size:"SafeInteger", boolean:"bool"} as Record<string,string>)[s] ?? s;
   if ("optional" in s) return `Option<${rust(s.optional,name,strict)}>`;
   if ("array" in s) return `Vec<${rust(s.array,name,strict)}>`;
   const derive = '#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]\n';

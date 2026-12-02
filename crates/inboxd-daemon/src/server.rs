@@ -238,7 +238,28 @@ fn spawn_read_sync(
 }
 
 #[derive(Clone)]
+struct SlackResponsePages {
+    cursor: String,
+    body: Arc<str>,
+    offset: usize,
+}
+
+impl SlackResponsePages {
+    fn next(&mut self) -> Value {
+        // Serialized JSON may double in size when quoted in a transport frame.
+        let mut end = (self.offset + 24_000).min(self.body.len());
+        while !self.body.is_char_boundary(end) {
+            end -= 1;
+        }
+        let part = &self.body[self.offset..end];
+        self.offset = end;
+        json!({"chunk":part, "next_cursor": (end < self.body.len()).then_some(&self.cursor)})
+    }
+}
+
+#[derive(Clone)]
 struct Session {
+    slack_response: Option<SlackResponsePages>,
     id: String,
     role: Option<ClientRole>,
     trusted_approver: bool,
@@ -273,6 +294,7 @@ async fn handle_connection(
         Arc::clone(&close_notify),
     );
     let mut session = Session {
+        slack_response: None,
         id: session_id.clone(),
         role: None,
         trusted_approver: false,
@@ -927,6 +949,47 @@ async fn dispatch(
                 replies.enqueue_session(&result).await;
             }
             Ok(crate::reply::public_result(result))
+        }
+        "slack.accounts" | "slack.api" => {
+            if !session.trusted_sender && !session.trusted_approver {
+                return Err(RpcError::unsupported(
+                    "authenticated local owner authorization is required",
+                ));
+            }
+            if request.method == "slack.accounts" {
+                return Ok(accounts.slack_accounts());
+            }
+            if let Some(cursor) = request.params.get("cursor") {
+                let pages = session
+                    .slack_response
+                    .as_mut()
+                    .filter(|p| {
+                        cursor.as_str() == Some(p.cursor.as_str()) && request.params.len() == 1
+                    })
+                    .ok_or_else(|| RpcError::bad_request("invalid Slack response cursor"))?;
+                let page = pages.next();
+                if page["next_cursor"].is_null() {
+                    session.slack_response = None;
+                }
+                return Ok(page);
+            }
+            session.slack_response = None;
+            let data = accounts
+                .slack_api(&Value::Object(request.params.clone()))
+                .await
+                .map_err(RpcError::unsupported)?;
+            let body = data.to_string();
+            if body.len() < 56_000 {
+                return Ok(json!({"data":data}));
+            }
+            let mut pages = SlackResponsePages {
+                cursor: Uuid::new_v4().to_string(),
+                body: body.into(),
+                offset: 0,
+            };
+            let first = pages.next();
+            session.slack_response = Some(pages);
+            Ok(first)
         }
         "account.leave" => {
             if !session.trusted_sender && !session.trusted_approver {

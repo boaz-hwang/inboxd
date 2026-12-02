@@ -67,7 +67,7 @@ pub const LEGACY_REQUEST_METHODS: [&str; 21] = [
     "subscribe",
 ];
 
-pub const REQUEST_METHODS: [&str; 34] = [
+pub const REQUEST_METHODS: [&str; 36] = [
     "system.hello",
     "system.ping",
     "system.status",
@@ -91,6 +91,8 @@ pub const REQUEST_METHODS: [&str; 34] = [
     "account.messages",
     "account.search",
     "account.leave",
+    "slack.accounts",
+    "slack.api",
     "message.send",
     "response.open",
     "response.get",
@@ -215,8 +217,10 @@ pub fn parse_request(value: &Value, role: Option<ClientRole>) -> Result<Protocol
             }
         }
     }
-    if matches!(method, "message.send" | "account.leave")
-        && role.is_some_and(|role| !matches!(role, ClientRole::Approver | ClientRole::Sender))
+    if matches!(
+        method,
+        "message.send" | "account.leave" | "slack.api" | "slack.accounts"
+    ) && role.is_some_and(|role| !matches!(role, ClientRole::Approver | ClientRole::Sender))
     {
         return Err(ProtocolError::bad_request(
             "send requires authenticated sender role",

@@ -148,6 +148,20 @@ impl Account {
             .map_err(|_| Error::Auth)?
     }
     async fn once(&self, credentials: &Credentials, method: &str, params: &Value) -> Result<Value> {
+        let mut result = self
+            .web_request(credentials, method, params, "form", false)
+            .await?;
+        normalize_messages(&mut result);
+        Ok(result)
+    }
+    async fn web_request(
+        &self,
+        credentials: &Credentials,
+        method: &str,
+        params: &Value,
+        encoding: &str,
+        raw: bool,
+    ) -> Result<Value> {
         let fields: Vec<(String, String)> = params
             .as_object()
             .into_iter()
@@ -161,16 +175,19 @@ impl Account {
                 )
             })
             .collect();
-        let mut request = self
-            .client
-            .post(format!("{}{method}", self.api_base))
-            .bearer_auth(&credentials.bot_token)
-            .form(&fields);
+        let url = format!("{}{method}", self.api_base);
+        let mut request = match encoding {
+            "get" => self.client.get(url).query(&fields),
+            "json" => self.client.post(url).json(params),
+            "form" => self.client.post(url).form(&fields),
+            _ => return Err(Error::Request),
+        }
+        .bearer_auth(&credentials.bot_token);
         if let Some(cookie) = &credentials.session_cookie {
             request = request.header("cookie", format!("d={cookie}"));
         }
         let response = request.send().await.map_err(|_| Error::Request)?;
-        decode_response(response).await
+        decode_response(response, raw).await
     }
     async fn recover(&self, failed: &Credentials) -> Result<()> {
         let _guard = self.recovery.lock().await;
@@ -205,6 +222,28 @@ impl Account {
     }
     async fn primitive(&self, request: &Value) -> Result<Value> {
         let op = request["op"].as_str().ok_or(Error::Request)?;
+        if op == "slack_api" {
+            let method = request["method"].as_str().ok_or(Error::Request)?;
+            let valid_segment = |s: &str| {
+                s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            };
+            if method.len() > 160 || !method.contains('.') || !method.split('.').all(valid_segment)
+            {
+                return Err(Error::Request);
+            }
+            let credentials = self.credentials.borrow().clone();
+            let result = self
+                .web_request(
+                    &credentials,
+                    method,
+                    &request["params"],
+                    request["encoding"].as_str().ok_or(Error::Request)?,
+                    true,
+                )
+                .await?;
+            return Ok(json!({"data":result}));
+        }
         if op == "slack_leave" {
             let params = json!({"channel":request["chat_id"]});
             let info = self.call("conversations.info", &params, false).await?;
@@ -293,7 +332,7 @@ impl Account {
         Ok(json!({"state":"Sent","receipt":id}))
     }
 }
-async fn decode_response(response: reqwest::Response) -> Result<Value> {
+async fn decode_response(response: reqwest::Response, raw: bool) -> Result<Value> {
     if response.status().as_u16() == 429 {
         return Err(Error::Rate);
     }
@@ -313,7 +352,10 @@ async fn decode_response(response: reqwest::Response) -> Result<Value> {
         }
         bytes.extend_from_slice(&chunk);
     }
-    let mut result: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Request)?;
+    let result: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Request)?;
+    if raw && result["ok"].is_boolean() && (success || result["ok"] == false) {
+        return Ok(result);
+    }
     if result["ok"] == false
         && result["error"]
             .as_str()
@@ -324,7 +366,6 @@ async fn decode_response(response: reqwest::Response) -> Result<Value> {
     if !success || result["ok"] != true {
         return Err(Error::Request);
     }
-    normalize_messages(&mut result);
     Ok(result)
 }
 fn normalize_messages(result: &mut Value) {

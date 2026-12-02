@@ -17,6 +17,8 @@ export type AccountChat = { chat_id: string; title: string; latest_ts: number; p
 export type SlackPostedMessage = { ts?: (string) | null; user?: (string) | null; text?: (string) | null; channel?: (SlackChannelId) | null; bot_profile?: (SlackBotProfile) | null; username?: (string) | null };
 export type SlackListedUser = { id: string; profile?: (Profile) | null; real_name?: (string) | null; name?: (string) | null };
 export type LocalAttachment = { path: string; name: string; size: number; sha256: string };
+export type SlackApiRequest = { op: "slack_api" } & { method: string; params: Record<string, unknown>; encoding: "form" | "get" | "json" };
+export type SlackApiResult = { data: { ok: boolean } };
 export type SlackUsersListRequest = { op: "slack.users.list" } & { params: { limit: number; cursor: string } };
 export type SlackUsersListResult = { data: { members: Array<SlackListedUser>; response_metadata?: (SlackMetadata) | null } };
 export type SlackUsersInfoRequest = { op: "slack.users.info" } & { params: { user: string } };
@@ -78,6 +80,7 @@ export type SlackLeaveResult = { state: "Left" };
 export type TelegramLeaveRequest = { op: "telegram_leave" } & { chat_id: string };
 export type TelegramLeaveResult = { state: "Left" };
 export interface PrimitiveResults {
+  "slack_api": SlackApiResult;
   "slack.users.list": SlackUsersListResult;
   "slack.users.info": SlackUsersInfoResult;
   "slack.client.counts": SlackClientCountsResult;
@@ -109,8 +112,8 @@ export interface PrimitiveResults {
   "slack_leave": SlackLeaveResult;
   "telegram_leave": TelegramLeaveResult;
 }
-export type PrimitiveRequest = SlackUsersListRequest | SlackUsersInfoRequest | SlackClientCountsRequest | SlackConversationsListRequest | SlackConversationsMembersRequest | SlackConversationsHistoryRequest | SlackSearchMessagesRequest | SlackChatPostMessageRequest | KakaoMetadataRequest | KakaoRoomsRequest | KakaoDetailRequest | KakaoPageRequest | KakaoMembersRequest | KakaoSelfMembersRequest | KakaoSendRequest | KakaoMarkReadRequest | TelegramLoadDirectoryRequest | TelegramListDirectoryRequest | TelegramChatRequest | TelegramSenderRequest | TelegramHistoryRequest | TelegramSearchRequest | TelegramSendRequest | SlackSendFileRequest | KakaoSendFileRequest | TelegramSendFileRequest | SlackConversationsRepliesRequest | KakaoLeaveRequest | SlackLeaveRequest | TelegramLeaveRequest;
-export type ReadRequest = Exclude<PrimitiveRequest, { op: "kakao_send" | "kakao_mark_read" | "telegram_send" | "slack.chat.postMessage" | "slack_send_file" | "kakao_send_file" | "telegram_send_file" }>;
+export type PrimitiveRequest = SlackApiRequest | SlackUsersListRequest | SlackUsersInfoRequest | SlackClientCountsRequest | SlackConversationsListRequest | SlackConversationsMembersRequest | SlackConversationsHistoryRequest | SlackSearchMessagesRequest | SlackChatPostMessageRequest | KakaoMetadataRequest | KakaoRoomsRequest | KakaoDetailRequest | KakaoPageRequest | KakaoMembersRequest | KakaoSelfMembersRequest | KakaoSendRequest | KakaoMarkReadRequest | TelegramLoadDirectoryRequest | TelegramListDirectoryRequest | TelegramChatRequest | TelegramSenderRequest | TelegramHistoryRequest | TelegramSearchRequest | TelegramSendRequest | SlackSendFileRequest | KakaoSendFileRequest | TelegramSendFileRequest | SlackConversationsRepliesRequest | KakaoLeaveRequest | SlackLeaveRequest | TelegramLeaveRequest;
+export type ReadRequest = Exclude<PrimitiveRequest, { op: "kakao_send" | "kakao_mark_read" | "telegram_send" | "slack.chat.postMessage" | "slack_api" | "slack_send_file" | "kakao_send_file" | "telegram_send_file" }>;
 export type AccountRequest = PrimitiveRequest | { op: "batch"; requests: ReadRequest[] };
 export type AccountResult = PrimitiveResults[keyof PrimitiveResults] | { results: PrimitiveResults[ReadRequest["op"]][] };
 export type ResultFor<R extends AccountRequest> = R extends { op: "batch" } ? { results: PrimitiveResults[ReadRequest["op"]][] } : R extends PrimitiveRequest ? PrimitiveResults[R["op"]] : never;

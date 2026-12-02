@@ -73,6 +73,8 @@ export interface CliHandlers {
   daemonStart(): Promise<JsonObject>;
   daemonStatus(): Promise<JsonObject>;
   chatList(): Promise<JsonObject>;
+  slackAccounts(): Promise<JsonObject>;
+  slackApi(input: JsonObject): Promise<JsonObject>;
   accountList(input: JsonObject): Promise<JsonObject>;
   accountMessages(input: JsonObject): Promise<JsonObject>;
   inbox(chat: ChatKey): Promise<JsonObject>;
@@ -135,6 +137,19 @@ export function createCliHandlers(options: CliHandlerOptions): CliHandlers {
     },
     daemonStatus: () => call("system.status", {}),
     chatList: () => call("chat.list", {}),
+    slackAccounts: () => call("slack.accounts", {}),
+    slackApi: async (input) => {
+      let page = await call("slack.api", input);
+      if (page.data !== undefined) return page.data as JsonObject;
+      const chunks: string[] = [];
+      while (typeof page.chunk === "string") {
+        chunks.push(page.chunk);
+        if (page.next_cursor === null) return JSON.parse(chunks.join("")) as JsonObject;
+        if (typeof page.next_cursor !== "string") break;
+        page = await call("slack.api", { cursor: page.next_cursor });
+      }
+      throw new Error("Incomplete Slack API response");
+    },
     accountList: (input) => call("account.list", input),
     accountMessages: (input) => call("account.messages", input),
     inbox: (chat) => call("message.inbox", { chat }),

@@ -112,6 +112,33 @@ Normal data subcommands do not auto-start the daemon. `inboxd daemon start`
 launches it explicitly. See [connection architecture](docs/10-connection-architecture.md)
 and [daemon startup contract](docs/06-architecture.md).
 
+## Slack from Claude Code or a shell
+
+Run these commands with Claude Code’s Bash tool. They use the selected connected
+account and print JSON. Start with `inboxd daemon start` and `inboxd slack accounts`.
+Use an account name from that output and a Slack channel or DM ID.
+
+```sh
+inboxd slack api "$ACCOUNT" auth.test
+inboxd slack api "$ACCOUNT" conversations.list '{"limit":10,"types":"public_channel,private_channel,im,mpim"}'
+inboxd slack upload "$ACCOUNT" "$CHANNEL" "./report.pdf" "$REQUEST_ID"
+inboxd slack api "$ACCOUNT" chat.postMessage '{"channel":"C123","text":"See the report","thread_ts":"1234.5678"}' --json
+inboxd slack api "$ACCOUNT" reactions.add '{"channel":"C123","name":"eyes","timestamp":"1234.5678"}'
+```
+
+`slack upload` accepts a regular file of 1 byte to 100 MiB. For automation,
+generate a request ID once with `uuidgen` and reuse it for that upload. Omit the
+ID for a one-off command. The result includes the request ID and delivery state.
+
+`slack api ACCOUNT METHOD [JSON] [--get|--json]` accepts Slack Web API method names
+and an object of arguments. It defaults to form-encoded POST. Pass `--get` for
+query parameters or `--json` for a JSON POST body. Slack applies the selected
+account’s permissions, token type, and workspace plan. The CLI prints Slack’s
+JSON response and returns a nonzero exit code on failure. Pass Slack’s
+`response_metadata.next_cursor` as `cursor` to request another page of a collection. Raw API mutations execute once per invocation.
+If the connection drops after a mutation, check the workspace before repeating it.
+See the [Slack method directory](https://docs.slack.dev/reference/methods/).
+
 ## Safety boundaries
 
 A transport acknowledgement means **Sent**, not **Verified**. Verification requires independent matching read-back evidence. Interrupted or ambiguous sends remain **Uncertain**, without automatic retries.

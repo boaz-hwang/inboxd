@@ -1,4 +1,6 @@
 [
+{"name":"slack_api","platform":"slack","request":{"op":"slack_api","method":"auth.test","params":{},"encoding":"form"},"request_valid":true,"result":{"data":{"ok":true}},"result_valid":true},
+{"name":"no raw calls in batch","platform":"slack","request":{"op":"batch","requests":[{"op":"slack_api","method":"auth.test","params":{},"encoding":"form"}]},"request_valid":false,"result":{},"result_valid":false},
 {"name":"slack.users.list","platform":"slack","request":{"op":"slack.users.list","params":{"limit":1,"cursor":"fixture"}},"request_valid":true,"result":{"data":{"members":[{"id":"fixture"}]}},"result_valid":true},
 {"name":"slack.users.list unknown request field","platform":"slack","request":{"op":"slack.users.list","params":{"limit":1,"cursor":"fixture"},"unexpected":true},"request_valid":false,"result":{"data":{"members":[{"id":"fixture"}]}},"result_valid":true},
 {"name":"slack.users.list additive response","platform":"slack","request":{"op":"slack.users.list","params":{"limit":1,"cursor":"fixture"}},"request_valid":true,"result":{"data":{"members":[{"id":"fixture"}]},"future_vendor_field":{"nested":false}},"result_valid":true},

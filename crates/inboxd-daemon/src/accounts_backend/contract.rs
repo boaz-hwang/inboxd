@@ -38,6 +38,7 @@ fn check(shape: &Value, value: &Value, strict: bool) -> bool {
                         9_007_199_254_740_991.0
                     }
             }),
+            "json_object" => value.is_object(),
             "boolean" => value.is_boolean(),
             _ => false,
         };
@@ -97,6 +98,7 @@ fn valid_request(value: &Value, platform: &str, in_batch: bool) -> bool {
                     | "kakao_mark_read"
                     | "telegram_send"
                     | "slack.chat.postMessage"
+                    | "slack_api"
                     | "slack_send_file"
                     | "kakao_send_file"
                     | "telegram_send_file"

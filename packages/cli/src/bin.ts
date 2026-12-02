@@ -13,7 +13,7 @@ import { ensureInstalledConfiguration, connectInstalledAccounts } from "./setup-
 
 const argv = process.argv.slice(2);
 if (argv.includes("--help")) {
-  console.log("usage: inboxd\n       inboxd connect [telegram|slack|kakao]\n       inboxd mcp\n       inboxd [--approver] <daemon|account|chat|message|sync|auth|send|doctor|safety|trajectory|reply> <action> [json]");
+  console.log("usage: inboxd\n       inboxd connect [telegram|slack|kakao]\n       inboxd mcp\n       inboxd slack accounts\n       inboxd slack upload ACCOUNT CHANNEL FILE [REQUEST_ID]\n       inboxd slack api ACCOUNT METHOD [JSON] [--get|--json]\n       inboxd [--approver] <daemon|account|chat|message|sync|auth|send|doctor|safety|trajectory|reply> <action> [json]");
   process.exit(0);
 }
 const approverIndex = argv.indexOf("--approver");
@@ -63,11 +63,12 @@ try {
         return;
       }
       const commandRole = command[0] === "reply" || command[0] === "trajectory"
-        || command[0] === "account"
+        || command[0] === "account" || command[0] === "slack"
         || command[0] === "message" && command[1] === "send"
         || command[0] === "sync" && command[1] === "backfill" ? "sender" : role;
       handlers = createUdsCliHandlers({ role: commandRole, daemonBinary, configPath: config, socketPath: socket });
-      await runCli(command, { handlers });
+      const result = await runCli(command, { handlers });
+      if (command[0] === "slack" && (result.ok === false || command[1] === "upload" && ["Failed", "Uncertain"].includes(String(result.state)))) process.exitCode = 1;
     },
   });
 } catch (error) {

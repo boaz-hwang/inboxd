@@ -24,30 +24,33 @@ export function createSlackAccount(config: {
   async function once(
     method: string,
     body: Record<string, unknown> = {},
+    encoding: "form" | "get" | "json" = "form",
+    raw = false,
   ): Promise<any> {
-    const response = await fetcher(`https://slack.com/api/${method}`, {
-      method: "POST",
+    const fields = new URLSearchParams(Object.entries(body).map(([key, value]) => [
+      key, typeof value === "object" ? JSON.stringify(value) : String(value),
+    ]));
+    const url = new URL(`https://slack.com/api/${method}`);
+    if (encoding === "get") url.search = fields.toString();
+    const response = await fetcher(url.toString(), {
+      method: encoding === "get" ? "GET" : "POST",
       redirect: "error",
       signal: AbortSignal.timeout(15000),
       headers: {
         authorization: `Bearer ${credentials.bot_token}`,
-        "content-type": "application/x-www-form-urlencoded",
+        "content-type": encoding === "json" ? "application/json" : "application/x-www-form-urlencoded",
         ...(credentials.session_cookie
           ? { cookie: `d=${credentials.session_cookie}` }
           : {}),
       },
-      body: new URLSearchParams(
-        Object.entries(body).map(([k, v]) => [
-          k,
-          typeof v === "object" ? JSON.stringify(v) : String(v),
-        ]),
-      ),
+      body: encoding === "get" ? undefined : encoding === "json" ? JSON.stringify(body) : fields,
     });
     if (response.status === 429)
       throw Object.assign(new Error("Slack 요청 제한 — 잠시 후 다시 시도하세요"), { code: "rate_limit" });
     if (!response.body) throw new Error("Slack 응답 없음");
     const text = await readBounded(response.body, 4_000_000);
     const result = JSON.parse(text);
+    if (raw && typeof result?.ok === "boolean" && (response.ok || result.ok === false)) return result;
     if (result.ok === false && slackAuthErrors.has(result.error)) throw slackAuthRequired();
     if (!response.ok || !result.ok) throw new Error("Slack 조회 실패");
     // History/replies (notably huddle_thread) use a string channel ID, while
@@ -110,6 +113,11 @@ export function createSlackAccount(config: {
       return stopListening;
     },
     async run(req) {
+      if (req.op === "slack_api") {
+        if (req.method.length > 160 || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(req.method))
+          throw new Error("invalid Slack method");
+        return { data: await once(req.method, req.params, req.encoding, true) };
+      }
       if (req.op === "slack_leave") {
         const info = await call("conversations.info", { channel: req.chat_id });
         if (!info.channel || info.channel.id !== req.chat_id) throw new Error("Slack 대화방 확인 실패");

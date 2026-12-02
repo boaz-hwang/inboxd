@@ -256,6 +256,10 @@
     }
   },
   "operations": {
+    "slack_api": {
+      "request": { "fields": { "method": "nonempty", "params": "json_object", "encoding": { "enum": ["form", "get", "json"] } } },
+      "result": { "fields": { "data": { "fields": { "ok": "boolean" } } } }
+    },
     "slack.users.list": {
       "request": {
         "fields": {
