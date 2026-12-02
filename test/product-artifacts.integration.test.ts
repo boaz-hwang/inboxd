@@ -350,7 +350,7 @@ describe("atomic production product artifacts", () => {
     }
     expect(readFileSync(manifestPath).includes(Buffer.from(secretSentinel))).toBeFalse();
 
-    const cliHelp = await run([join(productDirectory, "inboxd")], { env: { HOME: temporaryRoot } });
+    const cliHelp = await run([join(productDirectory, "inboxd"), "--help"], { env: { HOME: temporaryRoot } });
     expect(cliHelp.code).toBe(0);
     expect(cliHelp.stdout).toContain("inboxd mcp");
 

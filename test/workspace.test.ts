@@ -7,6 +7,7 @@ const workspaces = [
   "packages/core",
   "packages/protocol",
   "packages/cli",
+  "packages/tui",
   "packages/mcp",
   "platforms/slack",
   "contrib/kakao",

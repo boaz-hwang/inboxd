@@ -9,7 +9,7 @@ collection remains a separate action. See [shared search and work status](docs/2
 - **Local search:** SQLCipher-encrypted message index with Korean and mixed-language search.
 - **Honest results:** retrieval includes coverage and limits, distinguishing “no matches” from “not collected.”
 - **Authenticated writes:** CLI and delegated MCP clients send directly through one durable path. Uncertain sends are never automatically retried.
-- **Shared runtime:** a Rust core and TypeScript edges expose one daemon through CLI and MCP clients over a Unix-domain socket.
+- **Shared runtime:** a Rust core and TypeScript edges expose one daemon through TUI, CLI and MCP clients over a Unix-domain socket.
 
 ## Status
 
@@ -47,7 +47,7 @@ See the [evidence ledger](docs/07-evidence-ledger.md) for recorded validation an
 
 ## Run
 
-Install with `bun run install:local`. Run `inboxd` for command help.
+Install with `bun run install:local`. Run `inboxd` to open the terminal workspace or `inboxd --help` to list CLI commands.
 Use `inboxd connect` to set up an account or reconnect it.
 
 ```sh

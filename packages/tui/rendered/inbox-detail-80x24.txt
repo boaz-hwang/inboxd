@@ -1,0 +1,24 @@
+INBOXD · connected · account ?                                                  
+● INBOX | 2 SEARCH | 3 CHAT | 4 HISTORY | 5 DOCTOR                              
+Resource: slack › work › chat:ops                                               
+READ bounded_history max_page=100 pages=1 cursor=opaque                         
+WRITE send content=text reply=yes                                               
+RECEIPT independent_readback                                                    
+AUTH authenticated reason=none observed_at=1726650000                           
+DETAIL (in place)                                                               
+Evidence rail: partial · 3 chats / 1 gaps / 1 limits · connected                
+Detail — Inbox                                                                  
+Context: 1 of 3 · partial · 3 chats / 1 gaps / 1 limits                         
+ID: slack:work:ops                                                              
+Resource: slack › work › chat:ops                                               
+Unread: ? (unknown)                                                             
+Unread reason: unobserved                                                       
+Coverage: partial · 3 chats / 1 gaps / 1 limits                                 
+Self: ? (unknown)                                                               
+Author: 운영                                                                    
+Time: 09:41                                                                     
+Message: 한국어/CJK 경계 텍스트 가나다라마바사아자차카타파하漢字かなカナ — whole
+ grapheme clipping evidence (edited)                                            
+Back: Ctrl+C · PgUp/PgDn scroll · Home top (1–10/10)                            
+                                                                                
+1–5 j/k ↑↓ Enter-open / Shift+R c r-reply s-status Ctrl+C ?                     
